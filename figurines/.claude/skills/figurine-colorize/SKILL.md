@@ -44,11 +44,32 @@ Then:
 Insufficient credits: stop. Give the user the top-up link and do nothing billed until they confirm.
 **Never delete a `tripo/` download folder or a `_tasks.json`** unless you mean to pay again.
 
-## Stage 3 (default): the user generates on tripo3d.ai, you import
+## Stage 3 (default): Tripo Studio subscription credits, then import
 
-The user spends their **website subscription credits** by hand. You cannot drive tripo3d.ai from a
-cloud session: it sits behind Cloudflare's bot check, and you must not sign in as the user. Tell
-them:
+There are two ways to make the files, and both end in `import_tripo_web.py`.
+
+**A. The Tripo Studio MCP**, if its tools are in this session. This is the official server at
+`https://msapi.tripo3d.ai/mcp`; its tools are named like `tripo_*_model`, `tripo_export_model` and
+`tripo_get_model_export`.
+
+1. **Read the connected tool schemas first.** Never assume argument names or export formats.
+2. Show the user the planned operations and their cost. Image-to-3D v3.5 is about 30 credits plus
+   texture. Wait for their confirm.
+3. Generate with the latest HD model, texture on and PBR off, from the approved render. Upload it
+   with `tripo_create_image_upload_grant` (see the Studio skill's delivery notes).
+4. Export **that same model** as GLB, and as 3MF if offered, else STL. Download from
+   `tripo_get_model_export`'s signed URL into `projects/$NAME/models/web/`.
+5. Run the import below.
+
+If the Studio MCP is not connected, tell the user how to connect it: in a cloud session or the
+Claude app, add a custom connector at claude.ai/customize/connectors with that URL, sign in, then
+start a new session. On their computer, `/mcp` → `tripo-studio`.
+
+**The `tripo_*` tools from `tripo-cli` (developers.tripo3d.ai) bill API credits, not the
+subscription.** Do not use them for Stage 3 unless the user asks for the API route.
+
+**B. By hand on tripo3d.ai.** You cannot drive the website from a cloud session: it sits behind
+Cloudflare's bot check, and you must not sign in as the user. Tell them:
 
 1. On tripo3d.ai, use **Image to 3D** with the approved render
    (`projects/$NAME/approved/<n>.png`). Pick the latest model (3.5) if offered. Texture **on**; PBR
@@ -86,10 +107,10 @@ This website route is **not yet tested on a real tripo3d.ai export**. On the fir
 
 The import is local and free; the website generation is the user's.
 
-## Stage 3 (alternative, API credits): through the Tripo MCP
+## Stage 3 (alternative, API credits): through tripo-cli
 
-Use this only if the user asks for it: it spends developer-account API credits, not their
-subscription. Choose the path **before** spending credits. They are different Tripo calls.
+Use this only if the user explicitly asks for it: it spends developer-account API credits, not their
+subscription. It needs the `tripo-cli` MCP, which is no longer in `.mcp.json`. Choose the path **before** spending credits. They are different Tripo calls.
 
 | Want | Command |
 |---|---|

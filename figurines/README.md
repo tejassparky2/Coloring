@@ -40,34 +40,28 @@ cd figurines
 pip install -r scripts/requirements.txt
 ```
 
-**Tripo website**: the default Stage 3 needs nothing installed. You use tripo3d.ai in your own
-browser.
+**Tripo, on your Studio subscription credits.** There are two ways, and both end in
+`import_tripo_web.py`, which checks the files before Stage 4 uses them:
 
-**Tripo MCP** is only for segmentation (block colour, Stage 6 split) and the API-credit Stage 3
-route. It needs Node.js 22.12 or newer. The repo's [`.mcp.json`](../.mcp.json) registers it for
-Claude Code as the server `tripo`:
+1. **Tripo Studio MCP**: Claude generates and exports on your Tripo Studio account, using your
+   subscription credits.
+   - Official server: `https://msapi.tripo3d.ai/mcp`, signed in with your Tripo account, no API key
+     ([setup](https://github.com/Tripo-Developer/Tripo-Studio-MCP)).
+   - The repo's [`.mcp.json`](../.mcp.json) registers it as `tripo-studio` for Claude Code on your
+     computer. Sign in with `/mcp`, select `tripo-studio`, and complete the browser sign-in.
+   - Cloud sessions and the Claude app: add it once at claude.ai/customize/connectors (custom
+     connector, URL `https://msapi.tripo3d.ai/mcp`), sign in, then start a new session.
+   - Per Tripo's credit rules, image-to-3D on v3.5 is about 30 credits, plus texture (2K: about 10),
+     and segmentation is about 40. It works on personal accounts only, not Team, and gets no free
+     trials or free retries.
+2. **By hand on tripo3d.ai**: you generate and download the files yourself.
 
-```json
-{ "mcpServers": { "tripo": { "command": "npx", "args": ["-y", "tripo-cli@0.11", "mcp", "--toolset", "full"] } } }
-```
-
-Sign in once, in a terminal:
-
-```bash
-npx -y tripo-cli@0.11 login --region ov   # opens developers.tripo3d.ai; approve the code shown
-npx -y tripo-cli@0.11 doctor              # checks sign-in, network and balance
-```
-
-Then start Claude Code from the repo root and approve the `tripo` server when asked. Ask Claude
-"check my Tripo balance" (free) to confirm the MCP works.
-
-- **Billing.** Per Tripo's docs, the MCP and CLI spend the same credits as the Tripo API, from your
-  developer account on developers.tripo3d.ai. The difference is that you sign in in the browser and
-  never handle an API key.
-- **Cloud sessions.** `~/.tripo` is wiped with the container. In a cloud session Claude runs the
-  `login` command itself and passes you the link and code to approve.
-- **Model.** Every generation step passes `model: "v3.5-20261108"` (H3.5, Tripo's latest; list price
-  30–60 credits). The MCP's own default is P2 at 100–130 credits.
+**Not the developer MCP.** `tripo-cli` (developers.tripo3d.ai) bills API credits, a separate
+balance. Earlier versions of this repo used it, and the `_tripo_mcp.py` hand-off scripts
+(`gen_textured_for_color.py`, `image_to_3d.py`, and the segmentation steps of
+`segment_paint_3mf.py` / `split_painted_3mf.py`) still print `tripo-cli` tool names. **Segmentation
+on the Studio MCP** (`tripo_segment_model`, `tripo_complete_model`) is not wired in yet: it will be
+adapted once the connected server's real tool schemas can be read.
 
 **ChatGPT.** Any ChatGPT plan that can make images works. No setup.
 
@@ -94,12 +88,13 @@ python3 scripts/make_review_pdf.py projects/$NAME/photos_prepped projects/$NAME/
 
 # ⛔ STOP. Send review.pdf. Wait for approval. Copy the chosen render to projects/$NAME/approved/.
 
-# Stage 3: 3D generation on tripo3d.ai, by hand (subscription credits):
+# Stage 3: 3D generation on your Studio subscription - Claude through the Tripo Studio MCP,
+#   or you by hand on tripo3d.ai:
 #   Image to 3D with approved/me.png (latest model, texture on, PBR off), then export the SAME
 #   model as GLB (with texture) and as 3MF (or STL), download both, then:
 python3 scripts/import_tripo_web.py projects/$NAME/models --name me \
   --glb ~/Downloads/<model>.glb --geometry ~/Downloads/<model>.3mf
-#   (API-credit alternative through the Tripo MCP: gen_textured_for_color.py, see below)
+#   (gen_textured_for_color.py / image_to_3d.py are the old API-credit route - not for subscription credits)
 
 # Stage 4: colour (free; iterate here)
 python3 scripts/palette_check.py --image projects/$NAME/approved/me.png -n 5     # seed, then clean by eye

@@ -1,8 +1,8 @@
 {
   "mcpServers": {
-    "tripo": {
-      "command": "npx",
-      "args": ["-y", "tripo-cli@0.11", "mcp", "--toolset", "full"]
+    "tripo-studio": {
+      "type": "http",
+      "url": "https://msapi.tripo3d.ai/mcp"
     }
   }
 }
