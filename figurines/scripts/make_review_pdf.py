@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Stage 2 - the client review PDF (local, Pillow only).
 
-Before/after layout: each subject's background-removed photo ("Before") next
-to its render options.  `_vN` variants are detected automatically and shown as
+Before/after layout: each subject's prepped photo ("Before", photos_prepped/)
+next to its render options.  `_vN` variants are detected automatically and shown as
 Option 1, Option 2, ...  Originals from --source-dir go on the title page.
 Build it from renders_FIXED, not renders.
 
-  python3 scripts/make_review_pdf.py projects/$NAME/nobg projects/$NAME/renders_fixed \\
+  python3 scripts/make_review_pdf.py projects/$NAME/photos_prepped projects/$NAME/renders_fixed \\
     -o projects/$NAME/review.pdf --source-dir projects/$NAME/input \\
     --title "Pixar-Style Figurine Render - Review"
 """
@@ -53,7 +53,7 @@ def variant_no(stem: str) -> int:
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("before_dir", help="nobg/ (the 'before' column)")
+    ap.add_argument("before_dir", help="photos_prepped/ (the 'before' column)")
     ap.add_argument("renders_dir", help="renders_fixed/ (what ships)")
     ap.add_argument("-o", "--output", required=True)
     ap.add_argument("--source-dir", help="original photos for the title page")

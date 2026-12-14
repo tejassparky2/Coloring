@@ -1,12 +1,48 @@
 ---
 name: figurine-colorize
-description: Stages 3-5 of the figurine pipeline - generate the 3D model from an APPROVED render with Tripo, colour it into an N-filament 3MF per vertex (colorize_3mf.py), and verify it. The default colour path. Use when a render has been approved and a coloured or single-colour print is needed, when tuning palette / shadows-going-black / light rims / grey hair, or when verifying a colour 3MF before handoff.
+description: Stages 3-5 of the figurine pipeline - generate the 3D model from an APPROVED render with Tripo (through the Tripo MCP, user's account credits, model H3.5), colour it into an N-filament 3MF per vertex (colorize_3mf.py), and verify it. The default colour path. Use when a render has been approved and a coloured or single-colour print is needed, when tuning palette / shadows-going-black / light rims / grey hair, when verifying a colour 3MF before handoff, or when a figurine script exits 3 asking for Tripo MCP steps.
 ---
 
 # Approved render → coloured, verified 3MF
 
 Prerequisite: a human approved a specific render in `projects/$NAME/approved/`. If not, **stop**.
-Load the keys first: `cd figurines && set -a; source .env; set +a`.
+Work from `figurines/`. No API keys: Tripo runs through the **Tripo MCP** (server `tripo` in the
+repo's `.mcp.json`, tools `tripo_*`), billed to the signed-in Tripo account.
+
+## Tripo hand-off (exit 3): how every Tripo step runs
+
+No script calls Tripo. A script that needs Tripo:
+
+- prints `NEEDS TRIPO (exit 3)` with numbered steps;
+- writes them to `<...>_TRIPO_TODO.md` and `.json`;
+- exits **3**. Nothing has been spent yet.
+
+Then:
+
+1. **MCP available?** If the `tripo_*` tools are not in this session:
+   - say so;
+   - point the user to the README "Setup": `npx -y tripo-cli@0.11 login --region ov`, start Claude
+     Code from the repo root, approve the `tripo` server.
+
+   In a cloud session you can run `npx -y tripo-cli@0.11 login --region ov` yourself in the
+   background and pass the user the verification URL and code. Never ask for an API key in chat.
+2. **Plan and confirm.** Call `tripo_plan` with every step from the TODO. Show the user the cost.
+   **Wait for their explicit confirm.** The MCP requires this too. `tripo_balance` is free.
+3. **Run each step in order.**
+   - Call the tool with the step's `args` **exactly as printed**. Never drop `"model":
+     "v3.5-20261108"`: the MCP default P2 costs about 3× more. Never drop `"pbr": false`.
+   - `{<id>.task_id}` means the task_id that earlier step returned.
+   - Call `tripo_task_wait` repeatedly until the status is `success`. On `failed` or `banned`, stop
+     and report; do not silently re-roll.
+   - Call `tripo_download` with `{"task_id": ..., "output_dir": <download_to exactly>}`.
+   - Skip a step whose `download_to/task.json` already exists.
+4. **Re-run the same command.** The script prints it as "then re-run". It finds the downloads and
+   carries on, possibly asking for the next step: Stage 6 asks for quick_cap only after the match
+   error has passed.
+5. **Report the cost.** At the end, call `tripo_usage` with the task_ids and report the credits.
+
+Insufficient credits: stop. Give the user the top-up link and do nothing billed until they confirm.
+**Never delete a `tripo/` download folder or a `_tasks.json`** unless you mean to pay again.
 
 ## Stage 3: Tripo (spends credits; run once per image)
 
@@ -17,13 +53,18 @@ Choose the path **before** spending credits. They are different Tripo calls.
 | single-colour print | `python3 scripts/image_to_3d.py projects/$NAME/approved -o projects/$NAME/models --height 120` |
 | N-filament colour | `python3 scripts/gen_textured_for_color.py projects/$NAME/approved/<n>.png projects/$NAME/models` |
 
+- Both exit 3 on the first run (hand-off above). Run them again after the MCP steps.
 - The default height is 120 mm. For couples: man 120, woman 110. Run each person separately.
-- The colour path writes two files from **one** model task: `<n>_textured.glb` (the colour source,
-  not printable) and `<n>_geometry.3mf` (watertight). Same task means same frame, which Stage 4
-  relies on.
-- Task ids go to `models/<n>_tasks.json` **before** polling. A killed run costs nothing: re-run the
-  same command and it resumes. **Never delete a `_tasks.json`** unless you mean to pay again.
-- Run a batch's Tripo jobs in parallel in the background.
+- The colour path is two steps from **one** model task:
+  - `tripo_image_to_3d` (texture on, PBR off, H3.5) → `<n>_textured.glb`: the colour source, not
+    printable;
+  - `tripo_convert` 3MF **of that same task_id** → `<n>_geometry.3mf`: watertight.
+
+  Same task means same frame, which Stage 4 relies on. The re-run checks this ("same model task:
+  confirmed") and refuses a 3MF converted from another task.
+- Model: H3.5 (`v3.5-20261108`) by default. `--model-version v3.1-20260211` is the model the
+  experiment log was measured on. H3.5 meshes can be denser, so colourising is slower.
+- Several images: collect the TODOs, plan them all in one `tripo_plan`, confirm once, then run.
 
 ## Stage 4: colour (free; iterate here as often as you like)
 

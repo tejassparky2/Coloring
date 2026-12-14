@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "tripo": {
+      "command": "npx",
+      "args": ["-y", "tripo-cli@0.11", "mcp", "--toolset", "full"]
+    }
+  }
+}

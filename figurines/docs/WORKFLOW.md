@@ -3,16 +3,23 @@
 > Section numbers here are the ones the scripts' docstrings cite ("WORKFLOW.md 5.2").
 >
 > **Where this implementation differs from the text below** (details in `../README.md`, "Deviations"):
-> - **Tripo API v3.** The text describes Tripo's v2 API, which Tripo scheduled to shut down on
->   2026-10-31. The scripts use v3 (`https://openapi.tripo3d.ai/v3`). The calls are the same, but each
->   capability has its own endpoint and inputs go in `input`. The rules are unchanged: task ids are
->   saved before polling, `3MF` is the convert format, and `pbr=False`.
+> - **Images: ChatGPT, not fal.ai.** Wherever the text calls fal.ai (BiRefNet, Moondream,
+>   GPT-image-2), this repo writes the prompts instead (`chatgpt_prompts.py`). You make the images
+>   in ChatGPT and `import_images.py` files them. Stage 1 is local (`prep_photos.py`: crop and
+>   resize; no background removal, because the prompts ask for a white background). The prompts in
+>   section 3 are used verbatim.
+> - **Tripo: through the Tripo MCP, not the HTTP API.** Wherever the text has a script call Tripo,
+>   the script instead prints the Tripo MCP tool calls and exits 3. Claude runs them after the user
+>   confirms the cost (`tripo_image_to_3d`, `tripo_convert`, `tripo_segment`,
+>   `tripo_mesh_complete`, then `tripo_download`), and the re-run picks up the downloads. The
+>   model is **H3.5 (`v3.5-20261108`)**, not v3.1. The rules are unchanged: `pbr=false`, `3MF` is
+>   the convert format, and both halves come from one model task.
 > - **Dependencies.** The list in 1.2 is still incomplete: trimesh's 3MF support also needs
->   `networkx` and `lxml`. `scripts/requirements.txt` here is complete.
+>   `networkx` and `lxml`. `scripts/requirements.txt` here is complete and has no API clients.
 > - **`colorize_3mf.py --preview`** uses the same exact z-buffer renderer as `render_3mf.py`, so
 >   the speckle trap in 6.1 cannot happen. Sign-off is still `render_3mf.py` on the shipped file.
 > - **Experiment log.** `docs/auto_coloring.md` holds only summaries of the EXP entries this text
->   cites. The raw measurements were not part of the source.
+>   cites. The raw measurements were not part of the source, and they were made on Tripo v3.1.
 
 ---
 

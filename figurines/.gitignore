@@ -1,6 +1,8 @@
 # client jobs and secrets never go in git
 projects/
 .env
+tripo-out/
+.tripo/
 archive/
 __pycache__/
 *.pyc

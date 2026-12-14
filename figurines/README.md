@@ -1,23 +1,33 @@
 # figurines: photo → stylised render → 3D model → multi-filament 3MF
 
 This is a pipeline for custom printed figurines. It takes a client photo, makes a stylised render
-(fal.ai GPT-image-2), turns the approved render into a 3D model (Tripo3D), and colours the model
-into a watertight multi-filament 3MF that Bambu Studio can print.
+(**you, in ChatGPT**, from prompts this repo writes), turns the approved render into a 3D model
+(**Tripo, through the Tripo MCP**, billed to your Tripo account), and colours the model into a
+watertight multi-filament 3MF that Bambu Studio can print.
+
+No script holds an API key or calls an image or 3D API. The scripts do the local work and hand
+off the rest:
+
+- **Images**: the script writes a sheet saying which file to attach in ChatGPT, the prompt to paste,
+  and what to save each result as. `import_images.py` files the results you bring back.
+- **Tripo**: the script prints the exact Tripo MCP tool calls it needs and exits with code **3**.
+  Claude runs those calls through the Tripo MCP after you confirm the cost, then re-runs the script,
+  which picks up the downloads.
 
 The full specification, with the reason behind every step, is in
 **[docs/WORKFLOW.md](docs/WORKFLOW.md)**. Agent procedures live in [`.claude/skills/`](.claude/skills).
 The experiment log is [docs/auto_coloring.md](docs/auto_coloring.md).
 
 ```
-photo ─► extract/remove bg ─► pixar render ─► proportion fix ─► review PDF
-                                                                    │
-                                                     ⛔ HUMAN APPROVES A RENDER
-                                                                    │
-         Tripo: textured GLB + watertight 3MF  (credits; run once per image)
-                                                                    │
-         colorize_3mf.py  (free; iterate)  ─►  render_3mf.py + verify_3mf.py  (never skip)
-                                                                    │
-         split_painted_3mf.py  (only if colours > printer slots)
+photo ─► prep_photos ─► ChatGPT: pixar render ─► ChatGPT: proportion fix ─► review PDF
+                                                                                 │
+                                                          ⛔ HUMAN APPROVES A RENDER
+                                                                                 │
+   Tripo MCP: textured GLB + watertight 3MF   (credits; you confirm; once per image)
+                                                                                 │
+   colorize_3mf.py  (free; iterate)  ─►  render_3mf.py + verify_3mf.py  (never skip)
+                                                                                 │
+   split_painted_3mf.py  (only if colours > printer slots; Tripo MCP, then cached)
 ```
 
 ## Setup
@@ -25,31 +35,61 @@ photo ─► extract/remove bg ─► pixar render ─► proportion fix ─► 
 ```bash
 cd figurines
 pip install -r scripts/requirements.txt
-cp .env.example .env            # then fill in FAL_KEY and TRIPO_API_KEY
-set -a; source .env; set +a     # in every shell, before running anything
 ```
+
+**Tripo MCP** (Node.js 22.12 or newer). The repo's [`.mcp.json`](../.mcp.json) registers it for
+Claude Code as the server `tripo`:
+
+```json
+{ "mcpServers": { "tripo": { "command": "npx", "args": ["-y", "tripo-cli@0.11", "mcp", "--toolset", "full"] } } }
+```
+
+Sign in once, in a terminal:
+
+```bash
+npx -y tripo-cli@0.11 login --region ov   # opens developers.tripo3d.ai; approve the code shown
+npx -y tripo-cli@0.11 doctor              # checks sign-in, network and balance
+```
+
+Then start Claude Code from the repo root and approve the `tripo` server when asked. Ask Claude
+"check my Tripo balance" (free) to confirm the MCP works.
+
+- **Billing.** Per Tripo's docs, the MCP and CLI spend the same credits as the Tripo API, from your
+  developer account on developers.tripo3d.ai. The difference is that you sign in in the browser and
+  never handle an API key.
+- **Cloud sessions.** `~/.tripo` is wiped with the container. In a cloud session Claude runs the
+  `login` command itself and passes you the link and code to approve.
+- **Model.** Every generation step passes `model: "v3.5-20261108"` (H3.5, Tripo's latest; list price
+  30–60 credits). The MCP's own default is P2 at 100–130 credits.
+
+**ChatGPT.** Any ChatGPT plan that can make images works. No setup.
 
 ## The whole pipeline in one block
 
 ```bash
-cd figurines && set -a; source .env; set +a
+cd figurines
 NAME=myjob
 
-# Stage 1: photo prep (fal.ai)
+# Stage 1: photo prep (local)
 mkdir -p projects/$NAME/input && cp ~/Downloads/photo.jpg projects/$NAME/input/
-python3 scripts/extract_people.py projects/$NAME/input -o projects/$NAME/extracted   # group photos only
-python3 scripts/remove_bg.py      projects/$NAME/input -o projects/$NAME/nobg
+python3 scripts/prep_photos.py projects/$NAME/input -o projects/$NAME/photos_prepped
+#   group photo: add --crop mum=family.jpg:0.05,0.1,0.45,1.0  (fractions of width/height)
+#   notes (glasses / pet / who to render): projects/$NAME/photos_prepped/subjects.json
 
-# Stage 2: pixarification (fal.ai), two passes, both required
-python3 scripts/generate_render.py projects/$NAME/nobg -o projects/$NAME/renders -s pixar -q medium -v 2
-python3 scripts/generate_render.py projects/$NAME/renders -o projects/$NAME/renders_fixed -s proportion_fix -q medium
-python3 scripts/make_review_pdf.py projects/$NAME/nobg projects/$NAME/renders_fixed \
+# Stage 2: pixarification in ChatGPT, two passes, both required
+python3 scripts/chatgpt_prompts.py projects/$NAME/photos_prepped -o projects/$NAME/renders -s pixar -v 2
+#   -> make the images in ChatGPT as the sheet says, download them, then:
+python3 scripts/import_images.py projects/$NAME/renders --from ~/Downloads/chatgpt
+python3 scripts/chatgpt_prompts.py projects/$NAME/renders -o projects/$NAME/renders_fixed -s proportion_fix
+python3 scripts/import_images.py projects/$NAME/renders_fixed --from ~/Downloads/chatgpt2
+python3 scripts/make_review_pdf.py projects/$NAME/photos_prepped projects/$NAME/renders_fixed \
   -o projects/$NAME/review.pdf --source-dir projects/$NAME/input --title "Figurine Review"
 
 # ⛔ STOP. Send review.pdf. Wait for approval. Copy the chosen render to projects/$NAME/approved/.
 
-# Stage 3: 3D generation (Tripo; costs credits)
+# Stage 3: 3D generation (Tripo MCP; costs credits)
 python3 scripts/gen_textured_for_color.py projects/$NAME/approved/me.png projects/$NAME/models
+#   exit 3 + steps printed -> Claude: tripo_plan, you confirm, it runs the steps -> run it again
 
 # Stage 4: colour (free; iterate here)
 python3 scripts/palette_check.py --image projects/$NAME/approved/me.png -n 5     # seed, then clean by eye
@@ -62,7 +102,7 @@ python3 scripts/colorize_3mf.py projects/$NAME/models/me_textured.glb \
 python3 scripts/render_3mf.py projects/$NAME/models/me_colored.3mf -o projects/$NAME/models/me_views.png
 python3 scripts/verify_3mf.py projects/$NAME/models/me_colored.3mf --height 120
 
-# Stage 6: split, only if colours > printer slots (Tripo, then cached)
+# Stage 6: split, only if colours > printer slots (Tripo MCP twice: segment, then quick_cap)
 python3 scripts/colorgroup_to_painted.py projects/$NAME/models/me_colored.3mf -o projects/$NAME/models/me_painted.3mf
 python3 scripts/split_painted_3mf.py projects/$NAME/models/me_painted.3mf -o projects/$NAME/models/split --slots 4  # pass 1
 python3 scripts/split_painted_3mf.py projects/$NAME/models/me_painted.3mf -o projects/$NAME/models/split --slots 4 \
@@ -70,25 +110,53 @@ python3 scripts/split_painted_3mf.py projects/$NAME/models/me_painted.3mf -o pro
 python3 scripts/verify_3mf.py projects/$NAME/models/split/*.3mf --slots 4
 ```
 
-Each script prints full usage with `-h`. Every output is idempotent: an existing file is skipped,
-so delete it to regenerate.
+Each script prints full usage with `-h`. Outputs are idempotent: an existing file is skipped, so
+delete it to regenerate.
+
+## The Tripo hand-off (exit code 3)
+
+When a script needs Tripo, it does not call it. It:
+
+1. prints the steps, e.g. `tripo_image_to_3d {"input": "/abs/approved/me.png", "model": "v3.5-20261108", "texture": true, "pbr": false}`,
+   then `tripo_convert {"input": "{model.task_id}", "format": "3MF"}`, each with the folder to
+   download into;
+2. writes the same steps to `<...>_TRIPO_TODO.md` and `.json`, and exits **3**. Nothing has been
+   spent at this point.
+
+Claude then:
+
+1. calls `tripo_plan` with those steps and shows you the cost;
+2. waits for your "confirm";
+3. runs each step: the tool, then `tripo_task_wait` until it succeeds, then
+   `tripo_download(task_id, output_dir=<the folder given>)`;
+4. re-runs the script.
+
+The script finds the downloaded folders (`model.glb` / `model.3mf` + `task.json`) and carries on.
+A step whose folder already has a `task.json` is never listed again, so re-running never spends
+twice. `<stem>_tasks.json` records which task made which file.
+
+| Script | Tripo MCP steps | Download folders |
+|---|---|---|
+| `gen_textured_for_color.py` | `tripo_image_to_3d` (texture, no PBR) → `tripo_convert` 3MF of the **same** task | `models/tripo/<n>_textured/`, `<n>_geometry/` |
+| `image_to_3d.py` | `tripo_image_to_3d` (no texture) → `tripo_convert` 3MF | `models/tripo/<n>_model/`, `<n>_geometry/` |
+| `segment_paint_3mf.py` | `tripo_segment` of a local GLB the script exports | `<out>/seg_cache/<n>_<hash>_seg_<granularity>/` |
+| `split_painted_3mf.py` | `tripo_segment`, then (after the match-error check passes) `tripo_mesh_complete` `quick_cap` | `<out>/cache/...` |
 
 ## Scripts
 
-| Script | Service | What it does |
+| Script | Runs | What it does |
 |---|---|---|
-| `extract_people.py` | fal.ai Moondream2 | Detects people in group photos and crops each one |
-| `remove_bg.py` | fal.ai BiRefNet v2 | Removes the background, composites on white, crops, pads to square |
-| `generate_render.py` | fal.ai GPT-image-2 | Styled renders, variants, proportion fix, touch-ups (`--edit`) |
-| `detect_spectacles.py` | fal.ai Moondream2 | Finds who wears glasses, for `-s fix_spectacles` |
+| `prep_photos.py` | local | EXIF-rotate, resize, crop people out of group photos (`--crop`) |
+| `chatgpt_prompts.py` | writes a ChatGPT sheet | Styled renders, variants, proportion fix, touch-ups (`--edit`, `-s fix_spectacles`) |
+| `import_images.py` | local | Files the images you bring back from ChatGPT under the sheet's names (PNG, alpha onto white) |
 | `make_review_pdf.py` | local | Before/after PDF with variant columns, originals on the title page |
-| `image_to_3d.py` | Tripo3D | **Single-colour path**: render → 3MF scaled to `--height` |
-| `gen_textured_for_color.py` | Tripo3D | **Colour path**: textured GLB (colour) + watertight 3MF (geometry) from one task |
+| `image_to_3d.py` | Tripo MCP hand-off | **Single-colour path**: render → 3MF scaled to `--height` |
+| `gen_textured_for_color.py` | Tripo MCP hand-off | **Colour path**: textured GLB (colour) + watertight 3MF (geometry) from one task |
 | `palette_check.py` | local | k-means palette seed from a render, plus the Lab-L gap preflight |
 | `colorize_3mf.py` | local | Fuses GLB and 3MF into an N-filament 3MF (per-vertex decision) |
-| `segment_paint_3mf.py` | Tripo3D | Block colouring: one flat colour per geometric part |
+| `segment_paint_3mf.py` | Tripo MCP hand-off | Block colouring: one flat colour per geometric part |
 | `colorgroup_to_painted.py` | local | Bare colorgroup 3MF → Bambu project with `paint_color`. **Required before splitting** |
-| `split_painted_3mf.py` | Tripo3D | Splits a painted project into parts and carries the paint over |
+| `split_painted_3mf.py` | Tripo MCP hand-off | Splits a painted project into parts and carries the paint over |
 | `render_3mf.py` | local | Renders a 3MF the way the slicer shows it: **the** colour check |
 | `verify_3mf.py` | local | Structural check: zip order, `<build>` items, independent load, geometry, filaments |
 
@@ -100,37 +168,48 @@ Files starting with `_` are shared modules:
 | `_mesh.py` | loading, orientation, topology |
 | `_threemf.py` | 3MF/Bambu I/O, `paint_color` codec |
 | `_render.py` | z-buffer renderer |
-| `_tripo.py` | Tripo v3 client |
-| `_fal.py` | fal.ai helpers |
+| `_tripo_mcp.py` | the Tripo MCP hand-off: steps, TODO files, reading `tripo_download` folders |
 | `_segment.py` | segmentation helpers |
-| `_util.py` | batching |
+| `_util.py` | listing images |
 
-## Testing without API keys
+## Testing without credits
 
 ```bash
-bash tests/smoke_test.sh
+bash tests/smoke_test.sh        # needs Node >= 22.12 (npx fetches tripo-cli)
 ```
 
-The smoke test builds a synthetic textured figure with baked shadows and a hairline fringe. It
-serves that figure from a **fake Tripo v3 server** on localhost (`tests/fake_tripo_server.py`) and
-runs Stages 3–6 end to end:
+The smoke test runs the whole pipeline offline:
 
-- generate, colour plain and tuned, render, verify
-- convert to a Bambu project
-- split into separate files and into a single file
-- block-colour
-- check that an empty-`<build>` file is rejected
+- **Images.** Synthetic "ChatGPT downloads" go through prep, both prompt sheets, both imports and
+  the review PDF.
+- **Tripo.** A synthetic textured figure with baked shadows and a hairline fringe is served from a
+  **fake Tripo v3 server** on localhost (`tests/fake_tripo_server.py`). Every Tripo step runs
+  through the **real Tripo MCP server** (tripo-cli 0.11) pointed at that fake.
+  `tests/run_tripo_todo.py` plays Claude: it runs each `_TRIPO_TODO.json` through the MCP the way
+  Claude would, using the same tool names, arguments and `tripo_download` folders. It refuses to
+  run against anything but localhost. The test uses a temporary `TRIPO_HOME`, so your real sign-in
+  is untouched.
+- **Stages 3–6, end to end:**
+  - generate, colour plain and tuned, render, verify
+  - convert to a Bambu project
+  - split into separate files and into a single file
+  - block-colour
+  - the single-colour path
+  - check that an empty-`<build>` file is rejected
 
-It tests this code against Tripo's documented interface. It does not test Tripo or fal.ai
-themselves.
+It tests this code and the MCP hand-off against Tripo's documented interface. It does not test
+Tripo's or ChatGPT's output.
 
 ## What has and has not been verified
 
 **Verified here (offline):**
 
 - every local tool on synthetic data
-- the Tripo client's create / save-id / poll / resume / download flow against the fake server
-- the fal.ai scripts' file handling against a stubbed `fal_client`
+- the Tripo hand-off through the real tripo-cli 0.11.6 MCP server (fake backend): the step
+  arguments are accepted, `tripo_download` folders are read, the same-task check passes,
+  segmentation match error is 0.000 mm, and re-runs never re-list finished steps
+- the ChatGPT hand-off: sheets, subject notes (glasses, pet, group-photo subject), import by name
+  and by download order, `--as` overrides
 - the `paint_color` codec: slots 1–18 round-trip, and `4`, `8`, `0C`, `1C`, `2C` are slots 1–5
 - the gist's two headline defects reproduce on synthetic data, and both fixes work:
   - `--black-chroma 8` took black from 35.7% to 21.2%
@@ -138,13 +217,14 @@ themselves.
 
 **Not yet verified:**
 
-- **Real API calls.** No real fal.ai or Tripo request was made while building this. Endpoint names
-  and fields come from the providers' current docs (fal.ai OpenAPI schemas, developers.tripo3d.ai,
-  2026-12). The first real job should be watched.
+- **Real Tripo and ChatGPT output.** No real Tripo task was run and no ChatGPT image was made while
+  building this. The first real job should be watched.
   - Tripo does not document the up-axis of its GLB, so geometry orientation is auto-detected
     against the GLB and the result is printed.
-  - fal does not formally document Moondream2's box format. It is assumed normalised, and
-    pixel boxes are also handled.
+  - The pipeline's measurements (EXP log) were made on Tripo v3.1. H3.5 is the default now: check
+    the first colourised model against `render_3mf.py` before trusting the old knob values blindly.
+  - H3.5 meshes can be much denser (up to 2M triangles). The local tools handle it, but expect
+    slower colourising.
 - **Bambu Studio.** No output has been opened in it. `verify_3mf.py` checks the structure Bambu
   needs, but the gist's rule stands: say plainly in a handoff when nobody has opened the file in a
   slicer.
@@ -154,46 +234,53 @@ themselves.
 
 ## Deviations from docs/WORKFLOW.md
 
-1. **Tripo v3, not v2.** Tripo scheduled the v2 API's shutdown for 2026-10-31.
-   - Endpoints: `/v3/files`, `/v3/generation/image-to-model`, `/v3/models/convert`,
-     `/v3/mesh/segment`, `/v3/mesh/complete`, `GET /v3/tasks/{id}`.
-   - Inputs go in `input`, the version in `model` (`v3.1-20260211`), and the convert format is `3MF`.
-   - v3 reports the old `banned`/`expired` as `failed`, and `unknown` is polled for up to 10 minutes
-     before giving up.
-   - A task-creating POST is never retried after a timeout, because the task may already exist and
-     be charged.
-   - Segmentation uploads the mesh as a Y-up GLB, since Tripo does not accept 3MF input. The map
-     back to millimetres prefers Tripo's returned `normalize_scale` / `normalize_translation` and
-     falls back to one global bounding-box affine. The match error is the gate either way.
-2. **`requirements.txt` is complete**: it adds `networkx` and `lxml`, which trimesh's 3MF loader needs.
-3. **`colorize_3mf.py --preview`** uses the exact z-buffer renderer, so the EXP-020 speckle cannot
+1. **Images come from ChatGPT, not fal.ai.** The scripts write the prompts (the gist's prompts,
+   unchanged except for a "tall portrait (2:3)" line) plus a file-naming sheet, and you make the
+   images. This changes Stage 1:
+   - There is no background removal. The prompts ask for a plain white background, and the "before"
+     column uses the prepped photo.
+   - Group photos are cropped with `--crop` or described in `subjects.json`, instead of Moondream
+     detection.
+   - Glasses are noted in `subjects.json` (Claude can look at the photos), instead of a Moondream
+     query.
+   - Quality tiers (`-q`) are ChatGPT's business.
+2. **Tripo through the Tripo MCP, not the HTTP API.** Every Tripo step is a call Claude makes
+   through the MCP after you confirm the cost (see "The Tripo hand-off").
+   - Model `v3.5-20261108` (H3.5), not `v3.1-20260211`. `--model-version` goes back.
+   - The order of spending is unchanged: segment, check the match error, *then* quick_cap.
+   - Segmentation uploads the mesh as a Y-up GLB, since Tripo does not take 3MF input.
+   - `tripo_download`'s `task.json` keeps `normalize_scale` but not `normalize_translation`, so the
+     map back to millimetres is one global bounding-box affine. The match error is the gate.
+3. **`requirements.txt` is complete**: it adds `networkx` and `lxml`, which trimesh's 3MF loader
+   needs, and drops every API client.
+4. **`colorize_3mf.py --preview`** uses the exact z-buffer renderer, so the EXP-020 speckle cannot
    happen. Sign-off is still `render_3mf.py`, because only that reads the shipped file.
-4. **`--geometry-up-axis auto`** picks the axis rotation of the 3MF that best matches the GLB
+5. **`--geometry-up-axis auto`** picks the axis rotation of the 3MF that best matches the GLB
    (format convention preferred) and prints the score. A mean transfer distance above 1% of height
    warns that the two files are not from the same task.
-5. **Additions:**
+6. **Additions:**
    - `palette_check.py`
-   - `generate_render.py --edit`
+   - `chatgpt_prompts.py --edit`
    - `verify_3mf.py --height/--slots`
    - `split_painted_3mf.py --slots/--allow-match-error`
    - `colorgroup_to_painted.py --plate-center`
    - `gen_textured_for_color.py --texture-quality/--delight`. `--delight` is untested: compare
      before adopting it.
    - The `--remap NAME=FROM:TO` syntax, which the source left undefined.
-6. **Pixar/funko prompts** also ask for a matte finish and even lighting, to reduce the baked
+7. **Pixar/funko prompts** also ask for a matte finish and even lighting, to reduce the baked
    specular and shadow behind the rim and black-bleed defects. This is unmeasured: compare on a
    real job.
 
 ## Layout
 
 ```
+.mcp.json                 # registers the Tripo MCP server for Claude Code (repo root)
 figurines/
-├── .env                  # API keys (not committed; see .env.example)
 ├── scripts/              # the pipeline
 ├── docs/                 # WORKFLOW.md (spec), auto_coloring.md (experiment log)
 ├── .claude/skills/       # agent procedures: pixar-figurine-render, figurine-colorize,
 │                         #   figurine-blockcolor, figurine-split
-├── tests/                # synthetic figure, fake Tripo server, smoke test
+├── tests/                # synthetic figure, fake Tripo server, MCP test client, smoke test
 └── projects/<slug>/      # one folder per client job (gitignored)
 ```
 

@@ -1,6 +1,6 @@
 ---
 name: figurine-split
-description: Stage 6 - split an already-coloured (often client hand-cleaned) Bambu project into semantic parts so no single part needs more filaments than the printer has slots, carrying the paint over face-by-face (split_painted_3mf.py; Tripo segmentation + quick_cap, ~30-40 credits then cached). Use when a coloured figurine needs e.g. 5 filaments on a 4-slot printer. Not a colouring tool and not a palette reducer.
+description: Stage 6 - split an already-coloured (often client hand-cleaned) Bambu project into semantic parts so no single part needs more filaments than the printer has slots, carrying the paint over face-by-face (split_painted_3mf.py; tripo_segment + tripo_mesh_complete quick_cap through the Tripo MCP, ~30-40 credits then cached). Use when a coloured figurine needs e.g. 5 filaments on a 4-slot printer. Not a colouring tool and not a palette reducer.
 ---
 
 # Split a painted model to fit a slot budget
@@ -31,6 +31,17 @@ A project the client saved from Bambu Studio is already in the right shape. `tri
 python3 scripts/split_painted_3mf.py projects/$NAME/models/<painted>.3mf -o projects/$NAME/models/split --slots 4
 ```
 
+Pass 1 takes three runs of that same command, with two Tripo MCP hand-offs (see
+`figurine-colorize`, "Tripo hand-off"):
+
+1. **exit 3**: `tripo_segment` on a GLB it exported. Plan, user confirms, run, download, re-run.
+2. **exit 3**: it has checked the match error. Only then does it ask for `tripo_mesh_complete`
+   with `completion_mode` `quick_cap` on the segment task. Run, download, re-run.
+3. **Parts table.**
+
+Tell the user up front that there are two small billed steps, and plan both together if you like.
+But **do not run quick_cap if run 2 stopped on a match error**.
+
 - **Health check: `match error` must read 0.000 mm mean and max.** Anything else means the
   alignment is wrong. Stop. Do not accept a fuzzy transfer.
 - Read the parts table (faces, z-range, inventory) and open `split/<name>_parts.png`. Parts are
@@ -46,7 +57,7 @@ python3 scripts/split_painted_3mf.py projects/$NAME/models/<painted>.3mf -o proj
   declaring it necessary or useless. If no grouping fits, say so: the honest answer is a palette
   change (merge two near-identical filaments, re-colorize).
 
-## 4. Pass 2: write (free: every Tripo step is cached)
+## 4. Pass 2: write (free: the Tripo downloads are cached in `split/cache/`)
 
 ```bash
 python3 scripts/split_painted_3mf.py projects/$NAME/models/<painted>.3mf -o projects/$NAME/models/split \

@@ -1,6 +1,6 @@
 ---
 name: figurine-blockcolor
-description: Stage 4 alternative - colour a figurine with one flat colour per Tripo geometric part (segment_paint_3mf.py, 40 Tripo credits, cached). Use only when flat, clean, seam-aligned colour blocks are wanted for their own sake, or when per-vertex colouring cannot give clean boundaries. Not the fix for shadows going black (that is colorize_3mf.py --black-chroma 8, free).
+description: Stage 4 alternative - colour a figurine with one flat colour per Tripo geometric part (segment_paint_3mf.py; one tripo_segment through the Tripo MCP, ~40 credits, then cached). Use only when flat, clean, seam-aligned colour blocks are wanted for their own sake, or when per-vertex colouring cannot give clean boundaries. Not the fix for shadows going black (that is colorize_3mf.py --black-chroma 8, free).
 ---
 
 # Block colouring (one flat colour per part)
@@ -30,11 +30,15 @@ python3 scripts/segment_paint_3mf.py projects/$NAME/models/<n>_textured.glb \
 - `--mixed-frac 0` is strict block: every part flat, nothing per-vertex.
 - **Always pass `--color-space lab --luma-weight 0.35`.** This tool's default is RGB, where grey hair
   is nearer teal than white.
-- `--granularity detailed`. The v3 API takes `segmentation_granularity`; an older note saying it
-  can't is obsolete.
-- The call costs about 40 credits and is cached in `models/seg/seg_cache/`, so re-running with
-  another palette is free.
-- **Never call mesh completion / quick_cap here.** The segmentation is only a face label map on the
+- `--granularity detailed`. The MCP's `tripo_segment` takes `segmentation_granularity`; an older
+  note saying it can't is obsolete.
+- The first run exports the mesh as a GLB and **exits 3** with one Tripo MCP step:
+  `tripo_segment` on that local file, `segmentation_granularity` as given, downloaded into
+  `models/seg/seg_cache/...`. Run it as in `figurine-colorize`, "Tripo hand-off": plan, user
+  confirms, tool, wait, download. Then re-run the same command.
+- It costs about 40 credits. The download is kept in `seg_cache/`, so re-running with another
+  palette is free.
+- **Never call `tripo_mesh_complete` / quick_cap here.** The segmentation is only a face label map on the
   untouched mesh.
 
 ## Check the run before trusting it

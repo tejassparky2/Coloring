@@ -1,9 +1,10 @@
-# Complete list - the source spec's original requirements.txt was missing several of these.
-requests      # Tripo3D HTTP API, downloads
+# Local only: no API keys, no image or Tripo API clients.
+# Images come from ChatGPT (chatgpt_prompts.py / import_images.py) and Tripo
+# runs through the Tripo MCP server (Node >= 22.12, `npx -y tripo-cli@0.11`).
 trimesh       # mesh I/O (GLB, 3MF)
 numpy
 scipy         # KDTree, connected components
 Pillow        # image ops, review PDF, renders
-fal-client    # all fal.ai calls (background removal, detection, GPT-image-2)
 networkx      # required by trimesh's 3MF loader/exporter
 lxml          # 3MF XML parsing (ours and trimesh's)
+# pillow-heif # optional: lets prep_photos.py read iPhone HEIC photos

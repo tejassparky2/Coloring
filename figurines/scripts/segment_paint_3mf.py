@@ -2,10 +2,13 @@
 """Block colouring: one flat colour per GEOMETRIC PART (WORKFLOW.md 5.3).
 
 Same inputs as colorize_3mf.py (Stage 4.2 output), plus ONE Tripo
-/mesh/segment call (40 credits, ~50 s, cached in seg_cache/ so re-runs with
-other palettes are free).  The segmentation is used only as a face LABEL MAP
-on the original watertight mesh, which is never modified - so there is nothing
-to close and NO mesh/complete call here (that belongs to Stage 6).
+segmentation (tripo_segment through the Tripo MCP, ~40 credits, ~50 s; the
+download is kept in seg_cache/ so re-runs with other palettes are free).
+First run: exports the upload GLB, prints the MCP step, exits 3 (see
+_tripo_mcp.py); run it through the MCP, then re-run the same command.
+The segmentation is used only as a face LABEL MAP on the original watertight
+mesh, which is never modified - so there is nothing to close and NO
+tripo_mesh_complete step here (that belongs to Stage 6).
 
 Hybrid (usually what you want): parts >= --mixed-frac homogeneous are
 flattened to their majority colour; inside the rest, per-vertex snap with the
@@ -37,7 +40,7 @@ from _color import parse_hex, parse_palette, snap, to_hex
 from _render import distinct_colors
 from _segment import label_source_faces, load_parts, make_transform, match_error, segment, z_range
 from _threemf import write_color_3mf
-from _tripo import Tripo
+from _tripo_mcp import NeedsTripo, clear_todo, handoff
 from colorize_3mf import add_common_color_args, distribution_lines, fuse, log, vote_faces, write_outputs
 
 
@@ -66,9 +69,14 @@ def main(argv=None):
     snap_kw = dict(space=a.color_space, luma_weight=a.luma_weight, dark_below=None, black_chroma=a.black_chroma)
     pv = vote_faces(F, snap(vcol, palette, **snap_kw), vcol, palette, snap_kw)  # the per-vertex answer
 
-    seg_glb, meta = segment(Tripo(), V, F, cache, a.granularity, Path(a.glb).stem.replace("_textured", ""))
-    parts = load_parts(seg_glb)
-    fn, rep = make_transform(parts, V, meta.get("output"))
+    tag = Path(a.glb).stem.replace("_textured", "")
+    try:
+        seg = segment(V, F, cache, a.granularity, tag)
+    except NeedsTripo as n:
+        return handoff([n], cache / tag)
+    clear_todo(cache / tag)
+    parts = load_parts(seg.model)
+    fn, rep = make_transform(parts, V, seg.task)
     parts_mm = [(n, fn(PV), PF) for n, PV, PF in parts]
     log(rep)
     mean, mx, exact = match_error(parts_mm, V)

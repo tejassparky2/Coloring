@@ -15,7 +15,6 @@ Traps handled here (WORKFLOW.md 5.3 / 7.7):
 from __future__ import annotations
 
 import hashlib
-import json
 from pathlib import Path
 
 import numpy as np
@@ -23,7 +22,7 @@ import trimesh
 from scipy.spatial import cKDTree
 
 from _mesh import UP_ROTATIONS, all_rotations
-from _tripo import TaskStore, Tripo, fetch_output, run_task
+from _tripo_mcp import Download, NeedsTripo, Step, abspath, find_download, mentions
 
 ZUP_TO_YUP = UP_ROTATIONS["y"].T  # inverse rotation
 
@@ -42,44 +41,41 @@ def export_upload_glb(V: np.ndarray, F: np.ndarray, path: Path):
     m.export(path)
 
 
-def segment(tripo: Tripo, V, F, cache: Path, granularity: str, tag: str) -> tuple[Path, dict]:
-    """Upload, segment, download; everything cached under `cache`.
-    Returns (segmented GLB path, saved task output)."""
+def segment(V, F, cache: Path, granularity: str, tag: str) -> Download:
+    """The Tripo segmentation of (V, F), from its tripo_download folder in
+    `cache`.  Missing -> exports the upload GLB and raises NeedsTripo with the
+    one MCP step (tripo_segment on that local file; the MCP uploads it).
+    Keyed by a hash of the mesh + granularity, so re-runs are free."""
     cache.mkdir(parents=True, exist_ok=True)
     key = mesh_key(V, F, granularity)
-    seg_glb = cache / f"{tag}_{key}_seg_{granularity}.glb"
-    meta = cache / f"{tag}_{key}_seg_{granularity}.json"
-    if seg_glb.exists() and meta.exists():
-        print(f"segmentation: cached {seg_glb.name}")
-        return seg_glb, json.loads(meta.read_text())
-    store = TaskStore(cache / f"{tag}_{key}_tasks.json")
-    skey = f"mesh_segment_{granularity}"
-    if store.get(skey):
-        task = run_task(tripo, store, skey, "", {}, "segment")
-    else:
-        up = cache / f"{tag}_{key}_input.glb"
+    d = cache / f"{tag}_{key}_seg_{granularity}"
+    dl = find_download(d, "glb")
+    if dl:
+        print(f"segmentation: {d.name} (task {dl.task_id})")
+        return dl
+    up = cache / f"{tag}_{key}_input.glb"
+    if not up.exists():
         export_upload_glb(V, F, up)
-        token = tripo.upload(up)
-        task = run_task(tripo, store, skey, "/mesh/segment",
-                        {"input": token, "segmentation_granularity": granularity}, "segment")
-    fetch_output(tripo, task, seg_glb)
-    meta.write_text(json.dumps({"task_id": store.get(skey), "output": task.get("output", {})}, indent=2))
-    return seg_glb, json.loads(meta.read_text())
+    raise NeedsTripo(f"{tag} segmentation ({granularity})", [
+        Step("segment", "tripo_segment", {"input": abspath(up), "segmentation_granularity": granularity}, d,
+             "input is a local GLB exported from the mesh (Y-up); the MCP uploads it")])
 
 
-def quick_cap(tripo: Tripo, seg_task_id: str, cache: Path, tag: str) -> Path:
-    """Close segmented parts with /mesh/complete completion_mode=quick_cap.
-    Never ai_completion (EXP-018: resamples the whole surface and still does
-    not close the parts).  Cached."""
-    out = cache / f"{tag}_{seg_task_id[:12]}_quickcap.glb"
-    if out.exists():
-        print(f"quick_cap: cached {out.name}")
-        return out
-    store = TaskStore(cache / f"{tag}_{seg_task_id[:12]}_complete_tasks.json")
-    task = run_task(tripo, store, "mesh_complete_quick_cap", "/mesh/complete",
-                    {"input": seg_task_id, "completion_mode": "quick_cap"}, "quick_cap")
-    fetch_output(tripo, task, out)
-    return out
+def quick_cap(seg: Download, cache: Path, tag: str) -> Download:
+    """Close the segmented parts: tripo_mesh_complete completion_mode=quick_cap
+    on the segment task.  Never ai_completion (EXP-018: resamples the whole
+    surface and still does not close the parts)."""
+    d = cache / f"{tag}_{seg.task_id[:12]}_quickcap"
+    dl = find_download(d, "glb")
+    if dl:
+        if mentions(dl.task, seg.task_id) is False:
+            raise SystemExit(f"{d}: quick_cap was run on a different task than segment {seg.task_id}; "
+                             f"delete {d} and redo it")
+        print(f"quick_cap: {d.name} (task {dl.task_id})")
+        return dl
+    raise NeedsTripo(f"{tag} quick_cap", [
+        Step("quick_cap", "tripo_mesh_complete", {"task_id": seg.task_id, "completion_mode": "quick_cap"}, d,
+             "quick_cap only - never ai_completion")])
 
 
 def load_parts(glb: Path) -> list[tuple[str, np.ndarray, np.ndarray]]:
@@ -103,7 +99,9 @@ def load_parts(glb: Path) -> list[tuple[str, np.ndarray, np.ndarray]]:
 
 def make_transform(parts, source_V: np.ndarray, task_output: dict | None = None):
     """ONE global map from the GLB part space to the source mesh (Z-up mm).
-    Uses Tripo's normalize_scale/normalize_translation when returned
+    Uses Tripo's normalize_scale/normalize_translation when both are present
+    (tripo_download's task.json keeps only normalize_scale, so via the MCP
+    this is normally the bbox fit)
     (normalized = original * s + t, in the uploaded Y-up frame); otherwise a
     bounding-box fit of the UNION of parts.  Falls back to searching the 24
     axis rotations if the result does not match.  Returns (fn, report)."""

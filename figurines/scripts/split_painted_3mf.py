@@ -11,10 +11,16 @@ so a centroid KDTree from part faces back to source faces transfers paint at
 INPUT MUST BE A REAL BAMBU PROJECT (mesh in 3D/Objects/...).  A bare 3MF
 hard-stops - run colorgroup_to_painted.py first, or the parts open blank.
 
-  # pass 1 - segment (Tripo), close with quick_cap (Tripo), report the parts
+  # pass 1 - segment, close with quick_cap, report the parts
   python3 scripts/split_painted_3mf.py models/me_painted.3mf -o models/split
 
-  # pass 2 - group + write (every Tripo step is cached: free)
+  The two Tripo steps run through the Tripo MCP (~30-40 credits total): the
+  first run prints the tripo_segment step and exits 3; after it is
+  downloaded, the next run checks the match error and only then asks for
+  tripo_mesh_complete (quick_cap), exit 3 again; the run after that reports
+  the parts.  See _tripo_mcp.py.
+
+  # pass 2 - group + write (the Tripo downloads are cached: free)
   python3 scripts/split_painted_3mf.py models/me_painted.3mf -o models/split \\
       --group HEAD=0 --group BODY=1,2,3 --sweep HEAD=1C --sweep BODY=4
 
@@ -52,7 +58,7 @@ from _threemf import (
     object_model_xml,
     write_bambu_project,
 )
-from _tripo import Tripo
+from _tripo_mcp import NeedsTripo, clear_todo, handoff
 
 
 def log(*a):
@@ -190,11 +196,14 @@ def main(argv=None):
 
     out.mkdir(parents=True, exist_ok=True)
     cache = out / "cache"
-    tripo = Tripo()
     tag = src.stem
-    seg_glb, meta = segment(tripo, V0, F0, cache, a.granularity, tag)
-    parts = load_parts(seg_glb)
-    fn, rep = make_transform(parts, V0, meta.get("output"))
+    try:
+        seg = segment(V0, F0, cache, a.granularity, tag)
+    except NeedsTripo as n:
+        pkg.close()
+        return handoff([n], cache / tag)
+    parts = load_parts(seg.model)
+    fn, rep = make_transform(parts, V0, seg.task)
     log(rep)
     seg_mm = [(n, fn(PV), PF) for n, PV, PF in parts]
     mean, mx, exact = match_error(seg_mm, V0)
@@ -204,8 +213,13 @@ def main(argv=None):
         raise SystemExit("match error must read 0.000 mm mean and max - the alignment is wrong. Stop and fix it "
                          "(scene.graph transforms applied? ONE global affine?) - or --allow-match-error.")
 
-    closed_glb = quick_cap(tripo, meta["task_id"], cache, tag)
-    closed = load_parts(closed_glb)
+    try:
+        capped = quick_cap(seg, cache, tag)
+    except NeedsTripo as n:
+        pkg.close()
+        return handoff([n], cache / tag)
+    clear_todo(cache / tag)
+    closed = load_parts(capped.model)
     by_name = {n: (n, fn(PV), PF) for n, PV, PF in closed}
     closed_mm = []
     for n, PV, _ in seg_mm:
