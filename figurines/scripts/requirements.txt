@@ -1,0 +1,9 @@
+# Complete list - the source spec's original requirements.txt was missing several of these.
+requests      # Tripo3D HTTP API, downloads
+trimesh       # mesh I/O (GLB, 3MF)
+numpy
+scipy         # KDTree, connected components
+Pillow        # image ops, review PDF, renders
+fal-client    # all fal.ai calls (background removal, detection, GPT-image-2)
+networkx      # required by trimesh's 3MF loader/exporter
+lxml          # 3MF XML parsing (ours and trimesh's)
