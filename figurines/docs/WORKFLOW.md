@@ -8,6 +8,10 @@
 >   in ChatGPT and `import_images.py` files them. Stage 1 is local (`prep_photos.py`: crop and
 >   resize; no background removal, because the prompts ask for a white background). The prompts in
 >   section 3 are used verbatim.
+> - **Stage 3 by hand on tripo3d.ai.** The user generates the model on the Tripo website (their
+>   subscription credits) and exports a textured GLB plus a 3MF/STL of the same model.
+>   `import_tripo_web.py` checks and files them: colour present, watertight, same model. The
+>   MCP-driven `gen_textured_for_color.py` / `image_to_3d.py` remain as the API-credit alternative.
 > - **Tripo: through the Tripo MCP, not the HTTP API.** Wherever the text has a script call Tripo,
 >   the script instead prints the Tripo MCP tool calls and exits 3. Claude runs them after the user
 >   confirms the cost (`tripo_image_to_3d`, `tripo_convert`, `tripo_segment`,

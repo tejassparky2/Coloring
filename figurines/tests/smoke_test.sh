@@ -14,6 +14,7 @@
 # ChatGPT: synthetic images stand in for the ones you would download.
 #
 # Runs: prep_photos -> chatgpt_prompts -> import_images (2 passes) -> review PDF;
+# import_tripo_web (website downloads: STL welded, same-model check, wrong model rejected);
 # gen_textured_for_color (exit 3 -> MCP -> import) -> colorize (plain + tuned)
 # -> render -> verify -> colorgroup_to_painted -> split (segment, then
 # quick_cap, then parts) + pass 2 (separate files and --single-file) ->
@@ -86,6 +87,27 @@ grep -q '"model": "v3.5-20261108"' "$W/last.log"
 python3 scripts/gen_textured_for_color.py "$W/approved/me.png" "$M"
 out_has "up to date" python3 scripts/gen_textured_for_color.py "$W/approved/me.png" "$M"   # idempotent
 test ! -e "$M/me_TRIPO_TODO.json"
+
+echo "== Stage 3 by hand (Tripo website downloads -> import_tripo_web.py)"
+mkdir -p "$W/web"
+python3 - "$W/fixtures" "$W/web" <<'PYEOF'
+import sys, numpy as np, trimesh
+fx, web = sys.argv[1:]
+# a website-style STL of the same model: unwelded triangles, metres, Y-up
+m = trimesh.load(f"{fx}/synth_geometry.3mf", force="mesh", process=False)
+V = (np.asarray(m.vertices) / 1000.0) @ np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0]]).T
+tri = V[np.asarray(m.faces)].reshape(-1, 3)
+trimesh.Trimesh(tri, np.arange(len(tri)).reshape(-1, 3), process=False).export(f"{web}/download.stl")
+trimesh.creation.icosphere(4).export(f"{web}/other_model.stl")
+PYEOF
+python3 scripts/import_tripo_web.py "$W/web" --name me --glb "$W/fixtures/synth_textured.glb" \
+  --geometry "$W/web/download.stl" --single --height 120
+python3 scripts/verify_3mf.py "$W/web/me.3mf" --height 120
+out_has "transfer distance: mean 0.00" python3 scripts/colorize_3mf.py "$W/web/me_textured.glb" \
+  --geometry "$W/web/me_geometry.3mf" -o "$W/web/me_colored.3mf" --palette "$PAL" --height 150
+if python3 scripts/import_tripo_web.py "$W/web_bad" --name me --glb "$W/fixtures/synth_textured.glb" \
+     --geometry "$W/web/other_model.stl" >/dev/null; then echo "import accepted a different model!"; exit 1; fi
+echo "mismatched website files rejected"
 
 echo "== Stage 4"
 python3 scripts/palette_check.py --palette "$PAL"

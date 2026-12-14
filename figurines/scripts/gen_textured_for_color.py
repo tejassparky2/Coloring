@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
-"""COLOURED path, Stage 3: two Tripo tasks off ONE model task (WORKFLOW.md 4.2),
-run through the Tripo MCP (your Tripo account's credits - see _tripo_mcp.py).
+"""COLOURED path, Stage 3 on API CREDITS: two Tripo tasks off ONE model task
+(WORKFLOW.md 4.2), run through the Tripo MCP (developer-account API credits -
+see _tripo_mcp.py).  The default Stage 3 is the Tripo website by hand plus
+import_tripo_web.py (subscription credits); use this only on API credits.
 
   1. tripo_image_to_3d  texture=true, pbr=false, model H3.5  -> <n>_textured.glb
      The COLOUR source.  Raw pre-repair mesh (many shells, open edges) -

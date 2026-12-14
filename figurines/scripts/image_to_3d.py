@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """SINGLE-COLOUR path, Stage 3 (WORKFLOW.md 4.1): approved render(s) -> 3MF
 scaled so its Z extent equals --height mm.  Tripo runs through the Tripo MCP
-(your Tripo account's credits - see _tripo_mcp.py).
+(developer-account API credits - see _tripo_mcp.py).  The default is the Tripo
+website by hand: import_tripo_web.py --single --height.
 
   tripo_image_to_3d texture=false pbr=false model H3.5  -> tripo_convert 3MF
   -> scale Z to --height, centre X/Y, floor at Z=0 -> <n>.3mf

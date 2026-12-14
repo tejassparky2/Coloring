@@ -2,7 +2,7 @@
 
 This is a pipeline for custom printed figurines. It takes a client photo, makes a stylised render
 (**you, in ChatGPT**, from prompts this repo writes), turns the approved render into a 3D model
-(**Tripo, through the Tripo MCP**, billed to your Tripo account), and colours the model into a
+(**you, on the Tripo website**, with your subscription credits), and colours the model into a
 watertight multi-filament 3MF that Bambu Studio can print.
 
 No script holds an API key or calls an image or 3D API. The scripts do the local work and hand
@@ -10,9 +10,12 @@ off the rest:
 
 - **Images**: the script writes a sheet saying which file to attach in ChatGPT, the prompt to paste,
   and what to save each result as. `import_images.py` files the results you bring back.
-- **Tripo**: the script prints the exact Tripo MCP tool calls it needs and exits with code **3**.
-  Claude runs those calls through the Tripo MCP after you confirm the cost, then re-runs the script,
-  which picks up the downloads.
+- **Stage 3 (3D model)**: you generate the model on tripo3d.ai and download a textured GLB plus
+  a 3MF (or STL) of the same model. `import_tripo_web.py` checks them and files them. It confirms
+  the colour source has colour, the geometry is watertight, and both files are the same model.
+- **Tripo segmentation** (block colour, Stage 6 split) and the optional API-credit route for Stage 3
+  go through the **Tripo MCP**. The script prints the exact Tripo MCP tool calls it needs and exits
+  with code **3**. Claude runs those calls after you confirm the cost, then re-runs the script.
 
 The full specification, with the reason behind every step, is in
 **[docs/WORKFLOW.md](docs/WORKFLOW.md)**. Agent procedures live in [`.claude/skills/`](.claude/skills).
@@ -23,7 +26,7 @@ photo ─► prep_photos ─► ChatGPT: pixar render ─► ChatGPT: proportion
                                                                                  │
                                                           ⛔ HUMAN APPROVES A RENDER
                                                                                  │
-   Tripo MCP: textured GLB + watertight 3MF   (credits; you confirm; once per image)
+   tripo3d.ai by hand: textured GLB + 3MF  ─►  import_tripo_web.py  (subscription credits)
                                                                                  │
    colorize_3mf.py  (free; iterate)  ─►  render_3mf.py + verify_3mf.py  (never skip)
                                                                                  │
@@ -37,7 +40,11 @@ cd figurines
 pip install -r scripts/requirements.txt
 ```
 
-**Tripo MCP** (Node.js 22.12 or newer). The repo's [`.mcp.json`](../.mcp.json) registers it for
+**Tripo website**: the default Stage 3 needs nothing installed. You use tripo3d.ai in your own
+browser.
+
+**Tripo MCP** is only for segmentation (block colour, Stage 6 split) and the API-credit Stage 3
+route. It needs Node.js 22.12 or newer. The repo's [`.mcp.json`](../.mcp.json) registers it for
 Claude Code as the server `tripo`:
 
 ```json
@@ -87,9 +94,12 @@ python3 scripts/make_review_pdf.py projects/$NAME/photos_prepped projects/$NAME/
 
 # ⛔ STOP. Send review.pdf. Wait for approval. Copy the chosen render to projects/$NAME/approved/.
 
-# Stage 3: 3D generation (Tripo MCP; costs credits)
-python3 scripts/gen_textured_for_color.py projects/$NAME/approved/me.png projects/$NAME/models
-#   exit 3 + steps printed -> Claude: tripo_plan, you confirm, it runs the steps -> run it again
+# Stage 3: 3D generation on tripo3d.ai, by hand (subscription credits):
+#   Image to 3D with approved/me.png (latest model, texture on, PBR off), then export the SAME
+#   model as GLB (with texture) and as 3MF (or STL), download both, then:
+python3 scripts/import_tripo_web.py projects/$NAME/models --name me \
+  --glb ~/Downloads/<model>.glb --geometry ~/Downloads/<model>.3mf
+#   (API-credit alternative through the Tripo MCP: gen_textured_for_color.py, see below)
 
 # Stage 4: colour (free; iterate here)
 python3 scripts/palette_check.py --image projects/$NAME/approved/me.png -n 5     # seed, then clean by eye
@@ -150,8 +160,9 @@ twice. `<stem>_tasks.json` records which task made which file.
 | `chatgpt_prompts.py` | writes a ChatGPT sheet | Styled renders, variants, proportion fix, touch-ups (`--edit`, `-s fix_spectacles`) |
 | `import_images.py` | local | Files the images you bring back from ChatGPT under the sheet's names (PNG, alpha onto white) |
 | `make_review_pdf.py` | local | Before/after PDF with variant columns, originals on the title page |
-| `image_to_3d.py` | Tripo MCP hand-off | **Single-colour path**: render → 3MF scaled to `--height` |
-| `gen_textured_for_color.py` | Tripo MCP hand-off | **Colour path**: textured GLB (colour) + watertight 3MF (geometry) from one task |
+| `import_tripo_web.py` | local | **Stage 3 default**: imports the GLB + 3MF/STL you downloaded from tripo3d.ai, checks colour, watertightness and same-model; `--single --height` for one-colour prints |
+| `image_to_3d.py` | Tripo MCP hand-off | Stage 3 on API credits, **single-colour**: render → 3MF scaled to `--height` |
+| `gen_textured_for_color.py` | Tripo MCP hand-off | Stage 3 on API credits, **colour**: textured GLB (colour) + watertight 3MF (geometry) from one task |
 | `palette_check.py` | local | k-means palette seed from a render, plus the Lab-L gap preflight |
 | `colorize_3mf.py` | local | Fuses GLB and 3MF into an N-filament 3MF (per-vertex decision) |
 | `segment_paint_3mf.py` | Tripo MCP hand-off | Block colouring: one flat colour per geometric part |
@@ -244,21 +255,25 @@ Tripo's or ChatGPT's output.
    - Glasses are noted in `subjects.json` (Claude can look at the photos), instead of a Moondream
      query.
    - Quality tiers (`-q`) are ChatGPT's business.
-2. **Tripo through the Tripo MCP, not the HTTP API.** Every Tripo step is a call Claude makes
-   through the MCP after you confirm the cost (see "The Tripo hand-off").
+2. **Stage 3 by hand on tripo3d.ai** (subscription credits), imported with `import_tripo_web.py`.
+   The pairing of textured GLB and watertight geometry from one model is checked geometrically
+   (mean distance < 1% of height) instead of by task id. Watertightness is checked, not repaired.
+   This route has not yet been tried on a real tripo3d.ai export.
+3. **Other Tripo steps go through the Tripo MCP, not the HTTP API.** Every Tripo step is a call
+   Claude makes through the MCP after you confirm the cost (see "The Tripo hand-off").
    - Model `v3.5-20261108` (H3.5), not `v3.1-20260211`. `--model-version` goes back.
    - The order of spending is unchanged: segment, check the match error, *then* quick_cap.
    - Segmentation uploads the mesh as a Y-up GLB, since Tripo does not take 3MF input.
    - `tripo_download`'s `task.json` keeps `normalize_scale` but not `normalize_translation`, so the
      map back to millimetres is one global bounding-box affine. The match error is the gate.
-3. **`requirements.txt` is complete**: it adds `networkx` and `lxml`, which trimesh's 3MF loader
+4. **`requirements.txt` is complete**: it adds `networkx` and `lxml`, which trimesh's 3MF loader
    needs, and drops every API client.
-4. **`colorize_3mf.py --preview`** uses the exact z-buffer renderer, so the EXP-020 speckle cannot
+5. **`colorize_3mf.py --preview`** uses the exact z-buffer renderer, so the EXP-020 speckle cannot
    happen. Sign-off is still `render_3mf.py`, because only that reads the shipped file.
-5. **`--geometry-up-axis auto`** picks the axis rotation of the 3MF that best matches the GLB
+6. **`--geometry-up-axis auto`** picks the axis rotation of the 3MF that best matches the GLB
    (format convention preferred) and prints the score. A mean transfer distance above 1% of height
    warns that the two files are not from the same task.
-6. **Additions:**
+7. **Additions:**
    - `palette_check.py`
    - `chatgpt_prompts.py --edit`
    - `verify_3mf.py --height/--slots`
@@ -267,7 +282,7 @@ Tripo's or ChatGPT's output.
    - `gen_textured_for_color.py --texture-quality/--delight`. `--delight` is untested: compare
      before adopting it.
    - The `--remap NAME=FROM:TO` syntax, which the source left undefined.
-7. **Pixar/funko prompts** also ask for a matte finish and even lighting, to reduce the baked
+8. **Pixar/funko prompts** also ask for a matte finish and even lighting, to reduce the baked
    specular and shadow behind the rim and black-bleed defects. This is unmeasured: compare on a
    real job.
 

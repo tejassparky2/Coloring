@@ -1,6 +1,6 @@
 ---
 name: figurine-colorize
-description: Stages 3-5 of the figurine pipeline - generate the 3D model from an APPROVED render with Tripo (through the Tripo MCP, user's account credits, model H3.5), colour it into an N-filament 3MF per vertex (colorize_3mf.py), and verify it. The default colour path. Use when a render has been approved and a coloured or single-colour print is needed, when tuning palette / shadows-going-black / light rims / grey hair, when verifying a colour 3MF before handoff, or when a figurine script exits 3 asking for Tripo MCP steps.
+description: Stages 3-5 of the figurine pipeline - get the 3D model of an APPROVED render from Tripo (by default the user generates it on the tripo3d.ai website and you import the downloads with import_tripo_web.py; alternatively through the Tripo MCP on API credits), colour it into an N-filament 3MF per vertex (colorize_3mf.py), and verify it. The default colour path. Use when a render has been approved and a coloured or single-colour print is needed, when tuning palette / shadows-going-black / light rims / grey hair, when verifying a colour 3MF before handoff, or when a figurine script exits 3 asking for Tripo MCP steps.
 ---
 
 # Approved render → coloured, verified 3MF
@@ -44,9 +44,52 @@ Then:
 Insufficient credits: stop. Give the user the top-up link and do nothing billed until they confirm.
 **Never delete a `tripo/` download folder or a `_tasks.json`** unless you mean to pay again.
 
-## Stage 3: Tripo (spends credits; run once per image)
+## Stage 3 (default): the user generates on tripo3d.ai, you import
 
-Choose the path **before** spending credits. They are different Tripo calls.
+The user spends their **website subscription credits** by hand. You cannot drive tripo3d.ai from a
+cloud session: it sits behind Cloudflare's bot check, and you must not sign in as the user. Tell
+them:
+
+1. On tripo3d.ai, use **Image to 3D** with the approved render
+   (`projects/$NAME/approved/<n>.png`). Pick the latest model (3.5) if offered. Texture **on**; PBR
+   **off** if there is a switch.
+2. Export **the same generated model** twice and download both:
+   - **GLB with texture**: the colour source;
+   - **3MF (or STL)**: the geometry.
+
+   Single-colour print: the 3MF/STL alone is enough.
+3. Upload or give you the two files.
+
+Then:
+
+```bash
+python3 scripts/import_tripo_web.py projects/$NAME/models --name <n> --glb <file>.glb --geometry <file>.3mf
+python3 scripts/import_tripo_web.py projects/$NAME/models --name <n> --geometry <file>.stl --single --height 120  # one colour
+```
+
+It writes `<n>_textured.glb` and `<n>_geometry.3mf`, which is exactly what Stage 4 reads. It
+**FAILS** and writes nothing when:
+
+- the GLB has no texture;
+- the geometry is not watertight (`--allow-open` to override): ask for the 3D-print export, or use
+  the API route below, whose `tripo_convert` repairs;
+- the two files do not line up (mean > 1% of height; `--allow-mismatch`): they were exported from
+  different generations.
+
+STL triangles are welded. Orientation and units are worked out against the GLB.
+
+This website route is **not yet tested on a real tripo3d.ai export**. On the first job, report:
+
+- the watertight result;
+- the same-model distance;
+- the `render_3mf.py` image.
+
+The import is local and free; the website generation is the user's.
+
+## Stage 3 (alternative, API credits): through the Tripo MCP
+
+Use this only if the user asks for it: it spends developer-account API credits, not their
+subscription. Choose the path **before** spending credits. They are different Tripo calls.
 
 | Want | Command |
 |---|---|
